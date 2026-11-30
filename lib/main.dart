@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart'; 
-import 'package:shared_preferences/shared_preferences.dart'; 
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:local_auth/local_auth.dart';
 import 'firebase_options.dart';
+import 'package:saude_para_todos/util/avisos_da_agenda.dart';
+
+// Importação nativa para tradução do calendário
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 // Certifique-se de que os caminhos abaixo estão corretos no seu projeto
 import 'package:saude_para_todos/telas/autenticacao_tela.dart';
@@ -12,8 +16,10 @@ import 'package:saude_para_todos/telas/tela_principal.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  AvisosDaAgenda.instancia.iniciar();
 
   final prefs = await SharedPreferences.getInstance();
   final temaSalvo = prefs.getString('tema_usuario') ?? 'claro';
@@ -55,14 +61,20 @@ class _MyAppState extends State<MyApp> {
 
   // --- O "Comandante" das cores do Android ---
   void _atualizarCoresDoSistema(ThemeMode modo) {
-    bool isDark = modo == ThemeMode.dark || 
-                 (modo == ThemeMode.system && 
-                  WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark);
+    bool isDark =
+        modo == ThemeMode.dark ||
+        (modo == ThemeMode.system &&
+            WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+                Brightness.dark);
 
     SystemChrome.setSystemUIOverlayStyle(
       SystemUiOverlayStyle(
-        systemNavigationBarColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8F9FA),
-        systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+        systemNavigationBarColor: isDark
+            ? const Color(0xFF0F172A)
+            : const Color(0xFFF8F9FA),
+        systemNavigationBarIconBrightness: isDark
+            ? Brightness.light
+            : Brightness.dark,
         statusBarColor: Colors.transparent,
         statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
       ),
@@ -92,25 +104,39 @@ class _MyAppState extends State<MyApp> {
     return MaterialApp(
       title: 'Saúde Para Todos',
       debugShowCheckedModeBanner: false,
-      
+
+      // --- CONFIGURAÇÕES DE TRADUÇÃO ADICIONADAS AQUI ---
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [Locale('pt', 'BR')],
+      locale: const Locale('pt', 'BR'),
+
+      // ------------------------------------------------
       theme: ThemeData(
         brightness: Brightness.light,
         primaryColor: azulPrincipal,
         colorScheme: ColorScheme.fromSeed(
-            seedColor: azulPrincipal, brightness: Brightness.light),
+          seedColor: azulPrincipal,
+          brightness: Brightness.light,
+        ),
         scaffoldBackgroundColor: const Color(0xFFF8F9FA),
         useMaterial3: true,
       ),
-      
+
       darkTheme: ThemeData(
         brightness: Brightness.dark,
         primaryColor: azulPrincipal,
         colorScheme: ColorScheme.fromSeed(
-            seedColor: azulPrincipal, brightness: Brightness.dark),
+          seedColor: azulPrincipal,
+          brightness: Brightness.dark,
+        ),
         scaffoldBackgroundColor: const Color(0xFF0F172A),
         useMaterial3: true,
       ),
-      
+
       themeMode: _modoAtual,
       home: const RoteadorTelas(),
     );
@@ -148,7 +174,9 @@ class _RoteadorTelasState extends State<RoteadorTelas> {
     // Aguarda a leitura da memória do celular primeiro
     if (_carregandoPrefs) {
       return const Scaffold(
-        body: Center(child: CircularProgressIndicator(color: Color(0xFF1E5EFE))),
+        body: Center(
+          child: CircularProgressIndicator(color: Color(0xFF1E5EFE)),
+        ),
       );
     }
 
@@ -158,7 +186,9 @@ class _RoteadorTelasState extends State<RoteadorTelas> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
-            body: Center(child: CircularProgressIndicator(color: Color(0xFF1E5EFE))),
+            body: Center(
+              child: CircularProgressIndicator(color: Color(0xFF1E5EFE)),
+            ),
           );
         }
 
@@ -226,7 +256,7 @@ class _TelaBloqueioBiometricoState extends State<TelaBloqueioBiometrico> {
   @override
   Widget build(BuildContext context) {
     bool isDark = Theme.of(context).brightness == Brightness.dark;
-    
+
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Center(
@@ -238,9 +268,9 @@ class _TelaBloqueioBiometricoState extends State<TelaBloqueioBiometrico> {
             Text(
               "Aplicativo Bloqueado",
               style: TextStyle(
-                fontSize: 22, 
+                fontSize: 22,
                 fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : Colors.black87
+                color: isDark ? Colors.white : Colors.black87,
               ),
             ),
             const SizedBox(height: 10),
@@ -249,15 +279,23 @@ class _TelaBloqueioBiometricoState extends State<TelaBloqueioBiometrico> {
               style: TextStyle(color: isDark ? Colors.white54 : Colors.black54),
             ),
             const SizedBox(height: 50),
-            
+
             ElevatedButton.icon(
               onPressed: _autenticar,
               icon: const Icon(Icons.lock_open, color: Colors.white),
-              label: const Text("Usar Digital", style: TextStyle(color: Colors.white, fontSize: 16)),
+              label: const Text(
+                "Usar Digital",
+                style: TextStyle(color: Colors.white, fontSize: 16),
+              ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF1E5EFE),
-                padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 15),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 30,
+                  vertical: 15,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
 
@@ -267,16 +305,21 @@ class _TelaBloqueioBiometricoState extends State<TelaBloqueioBiometrico> {
               onPressed: () async {
                 // Aqui sim, se clicar no botão, deslogamos de verdade
                 await FirebaseAuth.instance.signOut();
-                
+
                 if (!context.mounted) return;
-                
+
                 Navigator.pushReplacement(
                   context,
-                  MaterialPageRoute(builder: (context) => const AutenticacaoTela()),
+                  MaterialPageRoute(
+                    builder: (context) => const AutenticacaoTela(),
+                  ),
                 );
               },
-              child: const Text("Entrar com outra conta", style: TextStyle(color: Color(0xFF1E5EFE))),
-            )
+              child: const Text(
+                "Entrar com outra conta",
+                style: TextStyle(color: Color(0xFF1E5EFE)),
+              ),
+            ),
           ],
         ),
       ),

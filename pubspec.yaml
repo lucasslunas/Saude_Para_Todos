@@ -25,6 +25,16 @@ dependencies:
   cloud_firestore: ^6.3.0
   local_auth: ^3.0.1
 
+  # Dependências de Notificações e Alarmes (Adicionadas)
+  flutter_local_notifications: 19.5.0
+  timezone: 0.10.1
+  image_picker: ^1.2.4
+  url_launcher: ^6.3.3
+  intl: 0.20.2
+  flutter_localizations:
+    sdk: flutter
+  flutter_timezone: 5.1.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
