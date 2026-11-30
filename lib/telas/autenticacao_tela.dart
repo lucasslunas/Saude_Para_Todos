@@ -1,3 +1,4 @@
+import '../componentes/formulario_saude.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -61,9 +62,9 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(mensagem), backgroundColor: cor));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(AvisoSaude(content: Text(mensagem), backgroundColor: cor));
   }
 
   void navegarParaPrincipal() {
@@ -77,15 +78,16 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
     );
   }
 
-  Future<void> _recuperarSenha() async {
+  Future<void> _recuperarSenha(BuildContext formulario) async {
     final emailRecuperacaoController = TextEditingController(
       text: _emailController.text,
     );
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     showDialog(
-      context: context,
+      context: formulario,
       builder: (context) => AlertDialog(
+        scrollable: true,
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         title: Text(
           "Recuperar Senha",
@@ -123,23 +125,24 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
           ),
           ElevatedButton(
             onPressed: () async {
-              if (emailRecuperacaoController.text.isEmpty) {
+              final email = emailRecuperacaoController.text.trim();
+              if (email.isEmpty) {
                 _exibirSnackBar(
                   "Por favor, digite um e-mail válido.",
-                  Colors.red,
+                  vermelhoAviso,
                 );
                 return;
               }
               try {
-                await _auth.sendPasswordResetEmail(
-                  email: emailRecuperacaoController.text.trim(),
-                );
+                final auth = _auth;
+                await auth.setLanguageCode('pt-BR');
+                await auth.sendPasswordResetEmail(email: email);
 
                 if (context.mounted) {
                   Navigator.pop(context);
                   _exibirSnackBar(
                     "E-mail de recuperação enviado! Verifique sua caixa de entrada.",
-                    Colors.green,
+                    verdeAviso,
                   );
                 }
               } on FirebaseAuthException {
@@ -147,7 +150,7 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
                   Navigator.pop(context);
                   _exibirSnackBar(
                     "Erro: Verifique se este e-mail está correto e cadastrado.",
-                    Colors.red,
+                    vermelhoAviso,
                   );
                 }
               }
@@ -200,7 +203,7 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
               .collection('usuarios')
               .doc(credencial.user!.uid)
               .set(perfil, SetOptions(merge: true));
-          _exibirSnackBar("Cadastro realizado com sucesso!", Colors.green);
+          _exibirSnackBar("Cadastro realizado com sucesso!", verdeAviso);
           navegarParaPrincipal();
         }
       } on FirebaseAuthException catch (e) {
@@ -214,52 +217,87 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
             e.code == 'user-not-found') {
           mensagemErro = 'E-mail ou senha inválidos.';
         }
-        _exibirSnackBar(mensagemErro, Colors.red);
+        _exibirSnackBar(mensagemErro, vermelhoAviso);
       } catch (e) {
-        _exibirSnackBar("Erro: $e", Colors.red);
+        _exibirSnackBar("Erro: $e", vermelhoAviso);
       } finally {
         if (context.mounted) {
           setState(() => _carregando = false);
         }
       }
     } else {
-      _exibirSnackBar("Preencha todos os campos corretamente.", Colors.red);
+      _exibirSnackBar("Preencha todos os campos corretamente.", vermelhoAviso);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final brilho = Theme.of(context).brightness;
+    final isDark = brilho == Brightness.dark;
+    final corFoco = azulDeFocoDoPerfil(brilho);
+    final corTextoDica = isDark ? Colors.white70 : Colors.black87;
+    final tecladoAberto = MediaQuery.viewInsetsOf(context).bottom > 0;
 
-    Color corFundoInput = isDark ? const Color(0xFF1E293B) : Colors.transparent;
-    Color corTextoDica = isDark ? Colors.white70 : Colors.black87;
+    InputDecoration decoracao(String nome) {
+      final base = getAuthenticationInputDecoration(nome);
+      return base.copyWith(
+        filled: isDark,
+        fillColor: isDark ? const Color(0xFF1E293B) : Colors.transparent,
+        hintStyle: TextStyle(color: corTextoDica),
+        labelStyle: TextStyle(color: corTextoDica),
+        focusedBorder: base.focusedBorder?.copyWith(
+          borderSide: BorderSide(color: corFoco, width: 4),
+        ),
+      );
+    }
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      // CORREÇÃO AQUI: GestureDetector fecha o teclado ao tocar no fundo da tela
-      body: GestureDetector(
+    return FormularioDePerfil(
+      botao: ElevatedButton(
+        onPressed: _carregando ? null : botaoPrincipalClicado,
+        style: ElevatedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          minimumSize: const Size(0, 48),
+          backgroundColor: Colors.blue,
+          foregroundColor: Colors.white,
+        ),
+        child: _carregando
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(color: Colors.white),
+              )
+            : Text(
+                queroEntrar ? 'Entrar' : 'Cadastrar',
+                style: const TextStyle(fontSize: 18),
+              ),
+      ),
+      corpo: (formulario, botaoEmLinha) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
         onTap: () => FocusScope.of(context).unfocus(),
         child: Padding(
-          padding: const EdgeInsets.all(16.0),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Form(
             key: _formKey,
             child: Center(
               child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Image.asset("assets/logo.png", height: 128),
+                    Image.asset(
+                      "assets/logo.png",
+                      height: tecladoAberto ? 56 : 128,
+                    ),
                     Text(
                       "Saúde Para todos",
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 48,
+                        fontSize: tecladoAberto ? 32 : 48,
                         fontWeight: FontWeight.bold,
                         color: isDark ? Colors.white : Colors.blue,
                       ),
                     ),
-                    const SizedBox(height: 32),
+                    SizedBox(height: tecladoAberto ? 16 : 32),
 
                     // Dados pessoais do cadastro
                     Visibility(
@@ -270,13 +308,9 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
                             style: TextStyle(
                               color: isDark ? Colors.white : Colors.black,
                             ),
-                            decoration: getAuthenticationInputDecoration("Nome")
-                                .copyWith(
-                                  filled: isDark,
-                                  fillColor: corFundoInput,
-                                  hintStyle: TextStyle(color: corTextoDica),
-                                  labelStyle: TextStyle(color: corTextoDica),
-                                ),
+                            decoration: decoracao("Nome"),
+                            cursorErrorColor: corFoco,
+                            textInputAction: TextInputAction.next,
                             controller: _nomeController,
                             validator: (value) {
                               if (!queroEntrar &&
@@ -296,13 +330,10 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
                       style: TextStyle(
                         color: isDark ? Colors.white : Colors.black,
                       ),
-                      decoration: getAuthenticationInputDecoration("E-Mail")
-                          .copyWith(
-                            filled: isDark,
-                            fillColor: corFundoInput,
-                            hintStyle: TextStyle(color: corTextoDica),
-                            labelStyle: TextStyle(color: corTextoDica),
-                          ),
+                      decoration: decoracao("E-Mail"),
+                      cursorErrorColor: corFoco,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
                       controller: _emailController,
                       validator: (value) {
                         if (value == null || !value.contains("@")) {
@@ -318,24 +349,22 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
                       style: TextStyle(
                         color: isDark ? Colors.white : Colors.black,
                       ),
-                      decoration: getAuthenticationInputDecoration("Senha")
-                          .copyWith(
-                            filled: isDark,
-                            fillColor: corFundoInput,
-                            hintStyle: TextStyle(color: corTextoDica),
-                            labelStyle: TextStyle(color: corTextoDica),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                _senhaVisivel
-                                    ? Icons.visibility
-                                    : Icons.visibility_off,
-                                color: Colors.blue,
-                              ),
-                              onPressed: () => setState(
-                                () => _senhaVisivel = !_senhaVisivel,
-                              ),
-                            ),
+                      cursorErrorColor: corFoco,
+                      textInputAction: queroEntrar
+                          ? TextInputAction.done
+                          : TextInputAction.next,
+                      decoration: decoracao("Senha").copyWith(
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _senhaVisivel
+                                ? Icons.visibility
+                                : Icons.visibility_off,
+                            color: Colors.blue,
                           ),
+                          onPressed: () =>
+                              setState(() => _senhaVisivel = !_senhaVisivel),
+                        ),
+                      ),
                       controller: _senhaController,
                       obscureText: !_senhaVisivel,
                       validator: (String? value) {
@@ -382,27 +411,22 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
                               color: isDark ? Colors.white : Colors.black,
                             ),
                             controller: _confirmarSenhaController,
-                            decoration:
-                                getAuthenticationInputDecoration(
-                                  "Confirme a Senha",
-                                ).copyWith(
-                                  filled: isDark,
-                                  fillColor: corFundoInput,
-                                  hintStyle: TextStyle(color: corTextoDica),
-                                  labelStyle: TextStyle(color: corTextoDica),
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      _confirmarSenhaVisivel
-                                          ? Icons.visibility
-                                          : Icons.visibility_off,
-                                      color: Colors.blue,
-                                    ),
-                                    onPressed: () => setState(
-                                      () => _confirmarSenhaVisivel =
-                                          !_confirmarSenhaVisivel,
-                                    ),
-                                  ),
+                            cursorErrorColor: corFoco,
+                            textInputAction: TextInputAction.done,
+                            decoration: decoracao("Confirme a Senha").copyWith(
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  _confirmarSenhaVisivel
+                                      ? Icons.visibility
+                                      : Icons.visibility_off,
+                                  color: Colors.blue,
                                 ),
+                                onPressed: () => setState(
+                                  () => _confirmarSenhaVisivel =
+                                      !_confirmarSenhaVisivel,
+                                ),
+                              ),
+                            ),
                             obscureText: !_confirmarSenhaVisivel,
                             validator: (value) {
                               if (!queroEntrar &&
@@ -448,37 +472,16 @@ class _AutenticacaoTelaState extends State<AutenticacaoTela> {
                       ),
                     ),
 
-                    const SizedBox(height: 16),
-
-                    // --- BOTÃO PRINCIPAL ---
-                    ElevatedButton(
-                      onPressed: (_carregando)
-                          ? null
-                          : () => botaoPrincipalClicado(),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        backgroundColor: Colors.blue,
-                        foregroundColor: Colors.white,
-                      ),
-                      child: (_carregando)
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                              ),
-                            )
-                          : Text(
-                              (queroEntrar) ? "Entrar" : "Cadastrar",
-                              style: const TextStyle(fontSize: 18),
-                            ),
-                    ),
+                    if (botaoEmLinha != null) ...[
+                      const SizedBox(height: 16),
+                      botaoEmLinha,
+                    ],
 
                     // --- BOTÃO RECUPERAR SENHA ---
                     Visibility(
                       visible: queroEntrar,
                       child: TextButton(
-                        onPressed: _recuperarSenha,
+                        onPressed: () => _recuperarSenha(formulario),
                         child: const Text(
                           "Esqueci minha senha",
                           style: TextStyle(

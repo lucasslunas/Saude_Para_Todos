@@ -1,3 +1,4 @@
+import '../componentes/formulario_saude.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -170,14 +171,15 @@ class _FichaSosState extends State<_FichaSos> {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Cartão médico atualizado.')),
+        const AvisoSaude(content: Text('Cartão médico atualizado.')),
       );
     } on FirebaseException {
       if (!mounted || !_mesmaConta) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        const AvisoSaude(
+          backgroundColor: vermelhoAviso,
           content: Text('Não foi possível salvar o cartão médico.'),
         ),
       );
@@ -236,7 +238,8 @@ class _FichaSosState extends State<_FichaSos> {
   void _editarFichaMedica() {
     if (!_mesmaConta || !_podeEditar) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        const AvisoSaude(
+          backgroundColor: ambarAviso,
           content: Text('Aguarde a ficha desta conta antes de editá-la.'),
         ),
       );
@@ -258,6 +261,7 @@ class _FichaSosState extends State<_FichaSos> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
@@ -265,162 +269,130 @@ class _FichaSosState extends State<_FichaSos> {
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setStateModal) {
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.of(context).viewInsets.bottom,
-                  left: 20,
-                  right: 20,
-                  top: 20,
+            return FolhaFormulario(
+              campos: [
+                Text(
+                  'Atualizar Cartão de Emergência',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
                 ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Atualizar Cartão de Emergência',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: isDark
-                              ? Colors.white
-                              : const Color(0xFF0F172A),
-                        ),
+                const SizedBox(height: 16),
+                Text(
+                  'Tipo Sanguíneo:',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _opcoesSangue.map((tipo) {
+                    final selecionado = sangueTemp == tipo;
+                    return ChoiceChip(
+                      label: Text(tipo),
+                      selected: selecionado,
+                      selectedColor: vermelhoSos,
+                      labelStyle: TextStyle(
+                        color: selecionado
+                            ? Colors.white
+                            : (isDark ? Colors.white : Colors.black87),
+                        fontWeight: FontWeight.bold,
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Tipo Sanguíneo:',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white70 : Colors.black87,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _opcoesSangue.map((tipo) {
-                          final selecionado = sangueTemp == tipo;
-                          return ChoiceChip(
-                            label: Text(tipo),
-                            selected: selecionado,
-                            selectedColor: vermelhoSos,
-                            labelStyle: TextStyle(
-                              color: selecionado
-                                  ? Colors.white
-                                  : (isDark ? Colors.white : Colors.black87),
-                              fontWeight: FontWeight.bold,
-                            ),
-                            onSelected: (_) {
-                              setStateModal(() => sangueTemp = tipo);
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: alergiasCtrl,
-                        style: TextStyle(
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Alergias a medicamentos ou alimentos',
-                          hintText: 'Ex: Dipirona, Penicilina, Nenhuma',
-                          filled: true,
-                          fillColor: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: contatoNomeCtrl,
-                        style: TextStyle(
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Nome do Contato de Emergência (Anjo)',
-                          hintText: 'Ex: Maria (Mãe / Esposa)',
-                          filled: true,
-                          fillColor: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: contatoTelCtrl,
-                        keyboardType: TextInputType.phone,
-                        style: TextStyle(
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'WhatsApp / Telefone com DDD',
-                          hintText: 'Ex: 19999999999',
-                          filled: true,
-                          fillColor: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: azulPrincipal,
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                          ),
-                          onPressed: () {
-                            FocusScope.of(context).unfocus();
+                      onSelected: (_) {
+                        setStateModal(() => sangueTemp = tipo);
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: alergiasCtrl,
+                  style: TextStyle(color: isDark ? Colors.white : Colors.black),
+                  decoration: InputDecoration(
+                    labelText: 'Alergias a medicamentos ou alimentos',
+                    hintText: 'Ex: Dipirona, Penicilina, Nenhuma',
+                    filled: true,
+                    fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: contatoNomeCtrl,
+                  style: TextStyle(color: isDark ? Colors.white : Colors.black),
+                  decoration: InputDecoration(
+                    labelText: 'Nome do Contato de Emergência (Anjo)',
+                    hintText: 'Ex: Maria (Mãe / Esposa)',
+                    filled: true,
+                    fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: contatoTelCtrl,
+                  keyboardType: TextInputType.phone,
+                  style: TextStyle(color: isDark ? Colors.white : Colors.black),
+                  decoration: InputDecoration(
+                    labelText: 'WhatsApp / Telefone com DDD',
+                    hintText: 'Ex: 19999999999',
+                    filled: true,
+                    fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
+              acao: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: azulPrincipal,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                  ),
+                  onPressed: () {
+                    FocusScope.of(context).unfocus();
 
-                            final novasAlergias =
-                                alergiasCtrl.text.trim().isEmpty
-                                ? 'Nenhuma registrada'
-                                : alergiasCtrl.text.trim();
-                            final novoNomeContato =
-                                contatoNomeCtrl.text.trim().isEmpty
-                                ? 'Não definido'
-                                : contatoNomeCtrl.text.trim();
-                            final novoTelContato = contatoTelCtrl.text.trim();
+                    final novasAlergias = alergiasCtrl.text.trim().isEmpty
+                        ? 'Nenhuma registrada'
+                        : alergiasCtrl.text.trim();
+                    final novoNomeContato = contatoNomeCtrl.text.trim().isEmpty
+                        ? 'Não definido'
+                        : contatoNomeCtrl.text.trim();
+                    final novoTelContato = contatoTelCtrl.text.trim();
 
-                            if (!mounted || !_mesmaConta || widget.uid != uid) {
-                              return;
-                            }
-                            final campos = {
-                              'tipoSanguineo': sangueTemp,
-                              'alergias': novasAlergias,
-                              'contatoEmergenciaNome': novoNomeContato,
-                              'contatoEmergenciaTel': novoTelContato,
-                            };
-                            Navigator.pop(context);
-                            unawaited(_gravarFicha(uid, campos));
-                          },
-                          child: const Text(
-                            'Salvar Ficha Médica',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                    ],
+                    if (!mounted || !_mesmaConta || widget.uid != uid) {
+                      return;
+                    }
+                    final campos = {
+                      'tipoSanguineo': sangueTemp,
+                      'alergias': novasAlergias,
+                      'contatoEmergenciaNome': novoNomeContato,
+                      'contatoEmergenciaTel': novoTelContato,
+                    };
+                    Navigator.pop(context);
+                    unawaited(_gravarFicha(uid, campos));
+                  },
+                  child: const Text(
+                    'Salvar Ficha Médica',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
@@ -451,9 +423,9 @@ class _FichaSosState extends State<_FichaSos> {
 
     if (_contatoTelefone.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        const AvisoSaude(
           content: Text('Cadastre o telefone com DDD do seu Anjo primeiro!'),
-          backgroundColor: Colors.orange,
+          backgroundColor: ambarAviso,
         ),
       );
       _editarFichaMedica();
@@ -463,11 +435,11 @@ class _FichaSosState extends State<_FichaSos> {
     final String foneWhats = _formatarNumeroWhatsApp(_contatoTelefone);
     if (!RegExp(r'^55[0-9]{10,11}$').hasMatch(foneWhats)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        const AvisoSaude(
           content: Text(
             'Informe o telefone completo com DDD (ex: 19999999999).',
           ),
-          backgroundColor: Colors.orange,
+          backgroundColor: ambarAviso,
         ),
       );
       _editarFichaMedica();
@@ -554,7 +526,8 @@ class _FichaSosState extends State<_FichaSos> {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+      AvisoSaude(
+        backgroundColor: vermelhoAviso,
         content: const Text('Não foi possível abrir o WhatsApp.'),
         action: SnackBarAction(
           label: 'Copiar texto',

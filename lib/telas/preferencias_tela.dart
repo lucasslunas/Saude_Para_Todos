@@ -1,3 +1,4 @@
+import '../componentes/formulario_saude.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,7 +11,7 @@ class PreferenciasTela extends StatefulWidget {
 
 class _PreferenciasTelaState extends State<PreferenciasTela> {
   final Color azulPrincipal = const Color(0xFF1E5EFE);
-  
+
   // Variável que guarda a escolha atual
   String _metodoSeguranca = 'manter'; // Padrão: manter logado
   bool _carregando = true;
@@ -34,10 +35,10 @@ class _PreferenciasTelaState extends State<PreferenciasTela> {
     setState(() => _metodoSeguranca = valor);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('seguranca_login', valor);
-    
+
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Preferência de segurança salva!")),
+      const AvisoSaude(content: Text("Preferência de segurança salva!")),
     );
   }
 
@@ -49,8 +50,10 @@ class _PreferenciasTelaState extends State<PreferenciasTela> {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text("Segurança e Acesso",
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text(
+          "Segurança e Acesso",
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
         foregroundColor: isDark ? Colors.white : Colors.black,
         elevation: 0,
@@ -99,7 +102,8 @@ class _PreferenciasTelaState extends State<PreferenciasTela> {
                 _construirOpcao(
                   valor: 'biometria',
                   titulo: "Usar Biometria (Digital/Face)",
-                  subtitulo: "Acesso rápido e seguro usando o sistema do celular.",
+                  subtitulo:
+                      "Acesso rápido e seguro usando o sistema do celular.",
                   icone: Icons.fingerprint,
                   isDark: isDark,
                   corTextoSecundario: corTextoSecundario,
@@ -124,7 +128,9 @@ class _PreferenciasTelaState extends State<PreferenciasTela> {
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         border: Border.all(
-          color: selecionado ? azulPrincipal : (isDark ? Colors.white24 : Colors.black12),
+          color: selecionado
+              ? azulPrincipal
+              : (isDark ? Colors.white24 : Colors.black12),
           width: selecionado ? 2 : 1,
         ),
         borderRadius: BorderRadius.circular(15),
@@ -140,11 +146,13 @@ class _PreferenciasTelaState extends State<PreferenciasTela> {
               children: [
                 // Bolinha do rádio customizada
                 Icon(
-                  selecionado ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                  selecionado
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
                   color: selecionado ? azulPrincipal : corTextoSecundario,
                 ),
                 const SizedBox(width: 16),
-                
+
                 // Textos
                 Expanded(
                   child: Column(
@@ -154,7 +162,9 @@ class _PreferenciasTelaState extends State<PreferenciasTela> {
                         titulo,
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: selecionado ? FontWeight.bold : FontWeight.normal,
+                          fontWeight: selecionado
+                              ? FontWeight.bold
+                              : FontWeight.normal,
                           color: isDark ? Colors.white : Colors.black87,
                         ),
                       ),
@@ -170,9 +180,13 @@ class _PreferenciasTelaState extends State<PreferenciasTela> {
                   ),
                 ),
                 const SizedBox(width: 16),
-                
+
                 // Ícone ilustrativo no final
-                Icon(icone, color: selecionado ? azulPrincipal : corTextoSecundario, size: 28),
+                Icon(
+                  icone,
+                  color: selecionado ? azulPrincipal : corTextoSecundario,
+                  size: 28,
+                ),
               ],
             ),
           ),

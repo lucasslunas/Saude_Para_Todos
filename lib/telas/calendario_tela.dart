@@ -1,3 +1,5 @@
+import '../componentes/ajuda_da_tela.dart';
+import '../componentes/formulario_saude.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -126,6 +128,7 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
   final _assinaturas = <StreamSubscription<_Foto>>[];
   final _fotos = <String, _Foto>{};
   final _falhas = <String, String>{};
+  final _rolagem = ScrollController();
   bool _configurando = false;
   bool get _mesmaConta => mounted && widget.auth.currentUser?.uid == widget.uid;
 
@@ -167,6 +170,7 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
 
   @override
   void dispose() {
+    _rolagem.dispose();
     for (final s in _assinaturas) {
       s.cancel();
     }
@@ -217,7 +221,10 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
       }
     } catch (erro) {
       if (_mesmaConta) {
-        _mensagem(NotificacoesAndroidSaude.instancia.motivoDoAviso(erro));
+        _mensagem(
+          NotificacoesAndroidSaude.instancia.motivoDoAviso(erro),
+          vermelhoAviso,
+        );
       }
     } finally {
       if (mounted) {
@@ -226,29 +233,45 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
     }
   }
 
-  void _mensagem(String texto) {
+  void _mensagem(String texto, [Color cor = verdeAviso]) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(texto)));
+      ..showSnackBar(AvisoSaude(content: Text(texto), backgroundColor: cor));
   }
 
-  void _acompanhar(Future<void> escrita) {
+  void _acompanhar(
+    Future<void> escrita, {
+    required String sucesso,
+    Color cor = verdeAviso,
+  }) {
     final mensageiro = ScaffoldMessenger.of(context);
     final auth = widget.auth;
     final uid = widget.uid;
     unawaited(
-      escrita.catchError((Object erro) {
-        if (mensageiro.mounted && auth.currentUser?.uid == uid) {
-          final motivo = erro is FirebaseException ? ' (${erro.code})' : '';
-          mensageiro.showSnackBar(
-            SnackBar(
-              content: Text(
-                'Não foi possível salvar a alteração na agenda$motivo.',
+      escrita.then<void>(
+        (_) {
+          if (mensageiro.mounted && auth.currentUser?.uid == uid) {
+            mensageiro
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                AvisoSaude(content: Text(sucesso), backgroundColor: cor),
+              );
+          }
+        },
+        onError: (Object erro) {
+          if (mensageiro.mounted && auth.currentUser?.uid == uid) {
+            final motivo = erro is FirebaseException ? ' (${erro.code})' : '';
+            mensageiro.showSnackBar(
+              AvisoSaude(
+                backgroundColor: vermelhoAviso,
+                content: Text(
+                  'Não foi possível salvar a alteração na agenda$motivo.',
+                ),
               ),
-            ),
-          );
-        }
-      }),
+            );
+          }
+        },
+      ),
     );
   }
 
@@ -310,6 +333,7 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
     final dados = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => FormularioAgenda(
         dia: item?.dia ?? _dia,
         tipo: tipo,
@@ -321,24 +345,25 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
       return;
     }
     final agenda = _perfil.collection('agenda');
-    if (item == null) {
-      _acompanhar(
-        agenda.doc().set({
-          ...dados,
-          'concluido': false,
-          'medicacaoId': ?medicacaoId,
-        }),
-      );
-    } else {
-      _acompanhar(agenda.doc(item.id).update(dados));
-    }
+    final lembrarSino =
+        dados['antecedenciaMin'] != -1 &&
+        widget.avisos.disponivel &&
+        !widget.avisos.ativoPara(widget.uid);
+    final gravacao = item == null
+        ? agenda.doc().set({
+            ...dados,
+            'concluido': false,
+            'medicacaoId': ?medicacaoId,
+          })
+        : agenda.doc(item.id).update(dados);
+    _acompanhar(
+      gravacao,
+      sucesso: lembrarSino
+          ? 'Compromisso salvo. Ative os avisos no sino do calendário.'
+          : 'Compromisso salvo.',
+    );
     final escolhido = ItemAgenda.ler('agenda', item?.id ?? '', dados)!.dia;
     setState(() => _dia = escolhido);
-    if (dados['antecedenciaMin'] != -1 &&
-        widget.avisos.disponivel &&
-        !widget.avisos.ativoPara(widget.uid)) {
-      _mensagem('Para receber o aviso, toque no sino do calendário.');
-    }
   }
 
   Future<void> _excluir(ItemAgenda item) async {
@@ -360,7 +385,11 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
       ),
     );
     if (aceitou == true && _mesmaConta) {
-      _acompanhar(_perfil.collection('agenda').doc(item.id).delete());
+      _acompanhar(
+        _documento(item).delete(),
+        sucesso: 'Compromisso excluído.',
+        cor: vermelhoAviso,
+      );
     }
   }
 
@@ -387,12 +416,17 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
     );
   }
 
+  DocumentReference<Map<String, dynamic>> _documento(ItemAgenda item) => _perfil
+      .collection(item.tipo == TipoAgenda.exame ? 'exames' : 'agenda')
+      .doc(item.id);
+
   Widget _cartao(ItemAgenda item) {
     final subtitulo = [
       if (item.tipo != TipoAgenda.exame) item.tipo.rotulo,
       '${diaBrasileiro(item.dia)}${item.minuto == null ? ' · Sem horário' : ' às ${horaDaAgenda(item.minuto!)}'}',
       if (item.local.isNotEmpty) item.local,
-      if (item.concluido) 'Concluída',
+      if (item.concluido)
+        item.tipo == TipoAgenda.exame ? 'Realizado' : 'Concluída',
     ].join(' · ');
     void editar() {
       if (item.tipo == TipoAgenda.exame) {
@@ -410,10 +444,13 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
             ? Checkbox(
                 value: item.concluido,
                 semanticLabel: 'Concluir ${item.titulo}',
+                activeColor: verdeAviso,
                 onChanged: (v) => _acompanhar(
-                  _perfil.collection('agenda').doc(item.id).update({
-                    'concluido': v == true,
-                  }),
+                  _documento(item).update({'concluido': v == true}),
+                  sucesso: v == true
+                      ? 'Realização confirmada.'
+                      : 'Confirmação desfeita.',
+                  cor: v == true ? verdeAviso : ambarAviso,
                 ),
               )
             : CircleAvatar(
@@ -432,22 +469,20 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
         ),
         subtitle: Text(subtitulo),
         onTap: editar,
-        trailing: item.tipo == TipoAgenda.exame
-            ? const Icon(Icons.chevron_right)
-            : PopupMenuButton<String>(
-                tooltip: 'Opções de ${item.titulo}',
-                onSelected: (acao) {
-                  if (acao == 'editar') {
-                    editar();
-                  } else {
-                    _excluir(item);
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'editar', child: Text('Editar')),
-                  PopupMenuItem(value: 'excluir', child: Text('Excluir')),
-                ],
-              ),
+        trailing: PopupMenuButton<String>(
+          tooltip: 'Opções de ${item.titulo}',
+          onSelected: (acao) {
+            if (acao == 'editar') {
+              editar();
+            } else {
+              _excluir(item);
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'editar', child: Text('Editar')),
+            PopupMenuItem(value: 'excluir', child: Text('Excluir')),
+          ],
+        ),
       ),
     );
   }
@@ -478,19 +513,15 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
     }
     final itens = agenda[chaveDia(_dia)] ?? <ItemAgenda>[];
     itens.sort(ItemAgenda.comparar);
-    ItemAgenda? proximo;
-    if (itens.isEmpty) {
-      for (final item in agenda.values.expand((grupo) => grupo)) {
-        if (!item.concluido &&
-            item.dia.year == _dia.year &&
-            item.dia.month == _dia.month &&
-            item.dia.isAfter(_dia) &&
-            (proximo == null || ItemAgenda.comparar(item, proximo) < 0)) {
-          proximo = item;
-        }
-      }
-    }
-    final seguinte = proximo;
+    final agora = DateTime.now();
+    final hoje = DateUtils.dateOnly(agora);
+    final minutoAgora = agora.hour * 60 + agora.minute;
+    final proximos = agenda.values.expand((grupo) => grupo).where((item) {
+      if (item.concluido || DateUtils.isSameDay(item.dia, _dia)) return false;
+      return item.dia.isAfter(hoje) ||
+          (DateUtils.isSameDay(item.dia, hoje) &&
+              (item.minuto == null || item.minuto! >= minutoAgora));
+    }).toList()..sort(ItemAgenda.comparar);
     final baixos =
         (_fotos['medicacoes']?.docs ?? []).where((doc) {
           final n = doc.data()['estoque'];
@@ -514,6 +545,12 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
         ),
         centerTitle: true,
         actions: [
+          const AjudaDaTela(
+            chave: 'ajuda.calendario.v1',
+            titulo: 'Como usar o calendário',
+            texto:
+                'Toque em um dia para ver o que está marcado ou em Adicionar para agendar. Os pontos indicam os dias com compromisso.\n\nA lista de próximos compromissos inclui outros meses. Toque em um item para abrir seu dia. Confirme a realização pela caixa de seleção e use o sino para configurar avisos.',
+          ),
           if (widget.avisos.disponivel)
             ListenableBuilder(
               listenable: widget.avisos,
@@ -531,6 +568,7 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
       ),
       body: SafeArea(
         child: ListView(
+          controller: _rolagem,
           padding: EdgeInsets.zero,
           children: [
             Material(
@@ -539,6 +577,32 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
                 child: Column(
                   children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        loc.formatFullDate(_dia),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            pendente ||
+                                    _falhas.containsKey('exames') ||
+                                    _falhas.containsKey('agenda')
+                                ? 'Compromissos do dia'
+                                : '${itens.length} ${itens.length == 1 ? 'compromisso' : 'compromissos'}',
+                          ),
+                        ),
+                        FilledButton.icon(
+                          onPressed: _adicionar,
+                          icon: const Icon(Icons.add),
+                          label: const Text('Adicionar'),
+                        ),
+                      ],
+                    ),
                     Row(
                       children: [
                         Expanded(
@@ -610,26 +674,6 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 14,
-                    children: [
-                      Text(
-                        pendente ||
-                                _falhas.containsKey('agenda') ||
-                                _falhas.containsKey('exames')
-                            ? '${_dia.day}/${_dia.month}'
-                            : '${_dia.day}/${_dia.month} · ${itens.length} ${itens.length == 1 ? 'compromisso' : 'compromissos'}',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      FilledButton.icon(
-                        onPressed: _adicionar,
-                        icon: const Icon(Icons.add),
-                        label: const Text('Adicionar'),
-                      ),
-                    ],
-                  ),
                   if (pendente) const LinearProgressIndicator(),
                   for (final f in _falhas.entries)
                     Text('Não foi possível carregar ${f.key} (${f.value}).'),
@@ -646,26 +690,33 @@ class _AgendaDoUsuarioState extends State<_AgendaDoUsuario> {
                         ),
                       ),
                     ),
-                  if (seguinte != null)
-                    Card(
-                      child: ListTile(
-                        key: const ValueKey('proximo-compromisso'),
-                        leading: CircleAvatar(
-                          backgroundColor: cores.primaryContainer,
-                          child: Icon(
-                            _icones[seguinte.tipo],
+                  for (final item in itens) _cartao(item),
+                  if (proximos.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Próximos compromissos',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    for (final item in proximos)
+                      Card(
+                        child: ListTile(
+                          key: ValueKey('proximo-${item.tipo.name}-${item.id}'),
+                          leading: Icon(
+                            _icones[item.tipo],
                             color: cores.primary,
                           ),
+                          title: Text(item.titulo),
+                          subtitle: Text(
+                            '${diaBrasileiro(item.dia)} · ${item.minuto == null ? 'Sem horário' : horaDaAgenda(item.minuto!)}',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () {
+                            setState(() => _dia = item.dia);
+                            if (_rolagem.hasClients) _rolagem.jumpTo(0);
+                          },
                         ),
-                        title: Text(seguinte.titulo),
-                        subtitle: Text(
-                          'Próximo no mês · ${diaBrasileiro(seguinte.dia)}${seguinte.minuto == null ? '' : ' às ${horaDaAgenda(seguinte.minuto!)}'}',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => setState(() => _dia = seguinte.dia),
                       ),
-                    ),
-                  for (final item in itens) _cartao(item),
+                  ],
                   if (baixos.isNotEmpty) ...[
                     const Divider(),
                     Text(

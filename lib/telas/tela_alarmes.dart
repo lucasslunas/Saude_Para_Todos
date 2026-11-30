@@ -1,3 +1,4 @@
+import '../componentes/formulario_saude.dart';
 import 'dart:async';
 import 'package:flutter/services.dart'
     show HapticFeedback, Clipboard, ClipboardData;
@@ -158,6 +159,7 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
     _avisar(
       uid,
       mensagem,
+      cor: vermelhoAviso,
       acao: SnackBarAction(
         label: 'Detalhes',
         onPressed: () => _verFalha(mensagem),
@@ -539,7 +541,10 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
     } on FirebaseException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Não foi possível salvar o lembrete.')),
+          const AvisoSaude(
+            backgroundColor: vermelhoAviso,
+            content: Text('Não foi possível salvar o lembrete.'),
+          ),
         );
       }
       return;
@@ -652,6 +657,7 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
           cancelamentoPendente
               ? 'O Firebase recusou a atualização e o aviso ainda pode tocar neste celular.'
               : 'A atualização do lembrete falhou no Firebase (${erro.code}). Confira seu cadastro.',
+          cor: vermelhoAviso,
         );
       } else {
         var complemento = '';
@@ -695,25 +701,28 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
     final alarme = perfil.collection('alarmes').doc(docId);
     final confirmar = !tomadoHoje;
     try {
-      final feedback = await _firestore.runTransaction<String>((
+      final feedback = await _firestore.runTransaction<(String, Color)>((
         transacao,
       ) async {
         final dados = (await transacao.get(alarme)).data();
         if (dados == null) {
-          return 'Este lembrete foi removido.';
+          return ('Este lembrete foi removido.', ambarAviso);
         }
         if (confirmar &&
             !RotinaDoAlarme.ler(dados).dias.contains(DateTime.now().weekday)) {
-          return 'Este alarme não está programado para hoje.';
+          return ('Este alarme não está programado para hoje.', ambarAviso);
         }
         if (confirmar && dados['ativo'] != true) {
-          return 'O lembrete está desativado.';
+          return ('O lembrete está desativado.', ambarAviso);
         }
         final jaConfirmado = dados['ultimaConfirmacao'] == hoje;
         if (jaConfirmado == confirmar) {
-          return confirmar
-              ? 'Este lembrete já está confirmado hoje.'
-              : 'Este lembrete já está pendente.';
+          return (
+            confirmar
+                ? 'Este lembrete já está confirmado hoje.'
+                : 'Este lembrete já está pendente.',
+            confirmar ? verdeAviso : ambarAviso,
+          );
         }
 
         // Ao desfazer, só devolvemos a unidade à medicação efetivamente debitada.
@@ -756,19 +765,20 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
           'ultimaConfirmacao': confirmar ? hoje : '',
           'medicacaoDebitadaId': debitoEfetuado,
         });
-        return mensagem;
+        return (mensagem, confirmar ? verdeAviso : ambarAviso);
       });
       if (!mounted || _auth.currentUser?.uid != uid) {
         return;
       }
       HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(feedback)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        AvisoSaude(content: Text(feedback.$1), backgroundColor: feedback.$2),
+      );
     } on FirebaseException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          const AvisoSaude(
+            backgroundColor: vermelhoAviso,
             content: Text(
               'Não foi possível atualizar o lembrete. Verifique a conexão e tente novamente.',
             ),
@@ -778,7 +788,8 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
     } on FormatException {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          const AvisoSaude(
+            backgroundColor: ambarAviso,
             content: Text(
               'Confira o estoque na tela de Medicações antes de confirmar.',
             ),
@@ -808,13 +819,20 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
     return _streamAlarmes!;
   }
 
-  void _avisar(String uid, String mensagem, {SnackBarAction? acao}) {
+  void _avisar(
+    String uid,
+    String mensagem, {
+    SnackBarAction? acao,
+    Color cor = verdeAviso,
+  }) {
     if (!mounted || _auth.currentUser?.uid != uid) {
       return;
     }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(mensagem), action: acao));
+      ..showSnackBar(
+        AvisoSaude(content: Text(mensagem), action: acao, backgroundColor: cor),
+      );
   }
 
   static const _prefixoPendencia = 'saude.exclusaoAlarme/';
@@ -869,6 +887,7 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
           _avisar(
             uid,
             'Há um aviso do aparelho a conferir.',
+            cor: ambarAviso,
             acao: SnackBarAction(
               label: 'Tentar de novo',
               onPressed: () => _retomarPendencias(uid),
@@ -962,7 +981,11 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
     }
     final espera = Timer(
       const Duration(seconds: 2),
-      () => _avisar(uid, 'Aguardando o Firebase confirmar a exclusão.'),
+      () => _avisar(
+        uid,
+        'Aguardando o Firebase confirmar a exclusão.',
+        cor: ambarAviso,
+      ),
     );
     Future<void> cancelar() =>
         _cancelarNotificacao(uid, ref.id, idsConhecidos: anteriores);
@@ -985,12 +1008,13 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
       );
       if (silenciou) {
         await limparPendencia();
-        _avisar(uid, 'Alarme excluído.');
+        _avisar(uid, 'Alarme excluído.', cor: vermelhoAviso);
       } else {
         void informarPendenciaLocal() {
           _avisar(
             uid,
             'Alarme excluído da conta. O aviso ainda pode tocar neste aparelho.',
+            cor: vermelhoAviso,
             acao: SnackBarAction(
               label: 'Tentar de novo',
               onPressed: () async {
@@ -1031,6 +1055,7 @@ class _TelaAlarmesState extends State<TelaAlarmes> with WidgetsBindingObserver {
         avisoPendente
             ? '$mensagem Confira também o aviso deste aparelho.'
             : mensagem,
+        cor: vermelhoAviso,
         acao: avisoPendente
             ? SnackBarAction(
                 label: 'Verificar',

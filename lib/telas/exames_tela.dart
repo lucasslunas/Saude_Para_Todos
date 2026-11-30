@@ -1,8 +1,8 @@
+import '../componentes/foto_do_cadastro.dart';
+import '../componentes/formulario_saude.dart';
 import 'dart:async';
-import 'dart:convert';
 import 'package:saude_para_todos/util/data_do_exame.dart';
 import 'package:saude_para_todos/util/item_da_agenda.dart';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -35,6 +35,7 @@ class _ExamesTelaState extends State<ExamesTela> {
   final TextEditingController _nomeController = TextEditingController();
   final TextEditingController _localController = TextEditingController();
   final TextEditingController _dataController = TextEditingController();
+  final _preparoController = TextEditingController();
   final TextEditingController _resultadoController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
 
@@ -59,7 +60,9 @@ class _ExamesTelaState extends State<ExamesTela> {
           docId: doc?.id,
           nomeAtual: d['nome']?.toString(),
           localAtual: d['local']?.toString(),
-          resultadoAtual: d['resultado']?.toString(),
+          preparoAtual: d['preparo']?.toString(),
+          resultadoAtual: d['resultadoExame']?.toString(),
+          observacaoAnterior: d['resultado']?.toString(),
           fotoAtual: d['fotoBase64']?.toString(),
           avisoAtual: d['antecedenciaMin'],
           dataAtual: doc == null
@@ -81,6 +84,7 @@ class _ExamesTelaState extends State<ExamesTela> {
     _nomeController.dispose();
     _localController.dispose();
     _dataController.dispose();
+    _preparoController.dispose();
     _resultadoController.dispose();
     super.dispose();
   }
@@ -91,6 +95,7 @@ class _ExamesTelaState extends State<ExamesTela> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -98,11 +103,13 @@ class _ExamesTelaState extends State<ExamesTela> {
           children: [
             Icon(Icons.biotech, color: azulPrincipal),
             const SizedBox(width: 10),
-            Text(
-              'Exames e Consultas',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : Colors.black87,
+            Expanded(
+              child: Text(
+                'Exames e Consultas',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
               ),
             ),
           ],
@@ -130,68 +137,6 @@ class _ExamesTelaState extends State<ExamesTela> {
         ],
       ),
     );
-  }
-
-  Future<void> _capturarImagem(
-    ImageSource origem,
-    StateSetter setStateModal,
-  ) async {
-    try {
-      final XFile? imagem = await _picker.pickImage(
-        source: origem,
-        maxWidth: 800,
-        maxHeight: 800,
-        imageQuality: 65,
-      );
-
-      if (imagem != null) {
-        final Uint8List bytes = await imagem.readAsBytes();
-        setStateModal(() {
-          _fotoBase64Temp = base64Encode(bytes);
-        });
-      }
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Não foi possível acessar a câmera ou galeria.'),
-        ),
-      );
-    }
-  }
-
-  void _visualizarFotoTelaCheia(String base64Str, String tituloExame) {
-    try {
-      final Uint8List bytes = base64Decode(base64Str);
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => Scaffold(
-            backgroundColor: Colors.black,
-            appBar: AppBar(
-              backgroundColor: Colors.black,
-              iconTheme: const IconThemeData(color: Colors.white),
-              title: Text(
-                tituloExame,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            body: Center(
-              child: InteractiveViewer(
-                minScale: 0.8,
-                maxScale: 4.0,
-                child: Image.memory(bytes, fit: BoxFit.contain),
-              ),
-            ),
-          ),
-        ),
-      );
-    } catch (_) {}
   }
 
   Future<void> _selecionarDataHora(BuildContext modalContext) async {
@@ -249,6 +194,8 @@ class _ExamesTelaState extends State<ExamesTela> {
     String? localAtual,
     String? dataAtual,
     String? resultadoAtual,
+    String? preparoAtual,
+    String? observacaoAnterior,
     String? fotoAtual,
     Object? avisoAtual,
     bool voltarAoCalendario = false,
@@ -261,14 +208,18 @@ class _ExamesTelaState extends State<ExamesTela> {
     _nomeController.text = nomeAtual ?? '';
     _localController.text = localDoExame(localAtual);
     _dataController.text = dataAtual == 'Data a definir' ? '' : dataAtual ?? '';
+    _preparoController.text = preparoAtual ?? '';
     _resultadoController.text = resultadoAtual ?? '';
     _fotoBase64Temp = fotoAtual ?? '';
 
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
+    var preparandoFoto = false;
+    String? erroDoNome;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
@@ -276,277 +227,261 @@ class _ExamesTelaState extends State<ExamesTela> {
       builder: (modalContext) {
         return StatefulBuilder(
           builder: (context, setStateModal) {
-            Uint8List? bytesPreview;
-            if (_fotoBase64Temp.isNotEmpty) {
+            Future<void> anexar(ImageSource origem) async {
+              if (preparandoFoto) return;
+              setStateModal(() => preparandoFoto = true);
               try {
-                bytesPreview = base64Decode(_fotoBase64Temp);
-              } catch (_) {}
+                final foto = await escolherFoto(modalContext, _picker, origem);
+                if (foto != null &&
+                    context.mounted &&
+                    ModalRoute.of(context)?.isCurrent == true) {
+                  setStateModal(() => _fotoBase64Temp = foto);
+                }
+              } finally {
+                if (context.mounted) {
+                  setStateModal(() => preparandoFoto = false);
+                }
+              }
             }
 
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.of(modalContext).viewInsets.bottom,
-                  left: 20,
-                  right: 20,
-                  top: 20,
+            final bytesPreview = bytesDaFoto(_fotoBase64Temp);
+
+            return FolhaFormulario(
+              campos: [
+                Text(
+                  docId == null ? 'Agendar Exame / Consulta' : 'Editar Exame',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
                 ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        docId == null
-                            ? 'Agendar Exame / Consulta'
-                            : 'Editar Exame',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: isDark
-                              ? Colors.white
-                              : const Color(0xFF0F172A),
+                const SizedBox(height: 15),
+                TextField(
+                  controller: _nomeController,
+                  onChanged: (_) {
+                    if (erroDoNome != null) {
+                      setStateModal(() => erroDoNome = null);
+                    }
+                  },
+                  style: TextStyle(color: isDark ? Colors.white : Colors.black),
+                  decoration: InputDecoration(
+                    errorText: erroDoNome,
+                    labelText: 'Nome do Exame ou Consulta',
+                    hintText: 'Ex: Hemograma Completo / Cardiologista',
+                    filled: true,
+                    fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _localController,
+                  style: TextStyle(color: isDark ? Colors.white : Colors.black),
+                  decoration: InputDecoration(
+                    labelText: 'Local ou médico (opcional)',
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
+                    hintText: 'Ex.: Laboratório Central',
+                    filled: true,
+                    fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _dataController,
+                  readOnly: true,
+                  onTap: () => _selecionarDataHora(modalContext),
+                  style: TextStyle(color: isDark ? Colors.white : Colors.black),
+                  decoration: InputDecoration(
+                    labelText: 'Data e Horário (Toque para escolher)',
+                    hintText: 'Selecionar no calendário',
+                    filled: true,
+                    fillColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                    suffixIcon: IconButton(
+                      icon: Icon(Icons.calendar_month, color: azulPrincipal),
+                      onPressed: () => _selecionarDataHora(modalContext),
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  initialValue: antecedencia,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Aviso da agenda',
+                    helperText:
+                        'Ative os avisos no sino do Calendário. Sem horário, a referência é 09:00.',
+                    helperMaxLines: 2,
+                  ),
+                  items: [
+                    for (final o in opcoesDeAviso.entries)
+                      DropdownMenuItem(value: o.key, child: Text(o.value)),
+                  ],
+                  onChanged: (v) => setStateModal(() => antecedencia = v ?? -1),
+                ),
+                const SizedBox(height: 12),
+
+                if (observacaoAnterior != null &&
+                    observacaoAnterior.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Observação do cadastro anterior\n$observacaoAnterior',
+                    ),
+                  ),
+                for (final campo in [
+                  (
+                    controle: _preparoController,
+                    rotulo: 'Preparo ou orientações (opcional)',
+                  ),
+                  (
+                    controle: _resultadoController,
+                    rotulo: 'Resultado do exame ou consulta (opcional)',
+                  ),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: TextField(
+                      controller: campo.controle,
+                      minLines: 2,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        labelText: campo.rotulo,
+                        alignLabelWithHint: true,
+                        filled: true,
+                        fillColor: isDark
+                            ? const Color(0xFF1E293B)
+                            : Colors.white,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(15),
                         ),
                       ),
-                      const SizedBox(height: 15),
-                      TextField(
-                        controller: _nomeController,
-                        style: TextStyle(
-                          color: isDark ? Colors.white : Colors.black,
+                    ),
+                  ),
+                const SizedBox(height: 16),
+                Text(
+                  'Anexar Foto do Pedido ou Resultado (Opcional):',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: preparandoFoto
+                            ? null
+                            : () => anexar(ImageSource.camera),
+                        icon: Icon(
+                          Icons.camera_alt,
+                          color: azulPrincipal,
+                          size: 20,
                         ),
-                        decoration: InputDecoration(
-                          labelText: 'Nome do Exame ou Consulta',
-                          hintText: 'Ex: Hemograma Completo / Cardiologista',
-                          filled: true,
-                          fillColor: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(15),
+                        label: Text(
+                          'Câmera',
+                          style: TextStyle(
+                            color: isDark ? Colors.white : azulPrincipal,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          side: BorderSide(color: azulPrincipal),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _localController,
-                        style: TextStyle(
-                          color: isDark ? Colors.white : Colors.black,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: preparandoFoto
+                            ? null
+                            : () => anexar(ImageSource.gallery),
+                        icon: Icon(
+                          Icons.photo_library,
+                          color: azulPrincipal,
+                          size: 20,
                         ),
-                        decoration: InputDecoration(
-                          labelText: 'Local ou médico (opcional)',
-                          floatingLabelBehavior: FloatingLabelBehavior.always,
-                          hintText: 'Ex.: Laboratório Central',
-                          filled: true,
-                          fillColor: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(15),
+                        label: Text(
+                          'Galeria',
+                          style: TextStyle(
+                            color: isDark ? Colors.white : azulPrincipal,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          side: BorderSide(color: azulPrincipal),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _dataController,
-                        readOnly: true,
-                        onTap: () => _selecionarDataHora(modalContext),
-                        style: TextStyle(
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Data e Horário (Toque para escolher)',
-                          hintText: 'Selecionar no calendário',
-                          filled: true,
-                          fillColor: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              Icons.calendar_month,
-                              color: azulPrincipal,
-                            ),
-                            onPressed: () => _selecionarDataHora(modalContext),
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(15),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<int>(
-                        initialValue: antecedencia,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Aviso da agenda',
-                          helperText:
-                              'Ative os avisos no sino do Calendário. Sem horário, a referência é 09:00.',
-                          helperMaxLines: 2,
-                        ),
-                        items: [
-                          for (final o in opcoesDeAviso.entries)
-                            DropdownMenuItem(
-                              value: o.key,
-                              child: Text(o.value),
-                            ),
-                        ],
-                        onChanged: (v) =>
-                            setStateModal(() => antecedencia = v ?? -1),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _resultadoController,
-                        maxLines: 2,
-                        style: TextStyle(
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Preparo ou Resultado',
-                          hintText:
-                              'Ex: Jejum de 12h / Colesterol Total: 185 mg/dL',
-                          filled: true,
-                          fillColor: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(15),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Anexar Foto do Pedido ou Resultado (Opcional):',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white70 : Colors.black87,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _capturarImagem(
-                                ImageSource.camera,
-                                setStateModal,
-                              ),
-                              icon: Icon(
-                                Icons.camera_alt,
-                                color: azulPrincipal,
-                                size: 20,
-                              ),
-                              label: Text(
-                                'Câmera',
-                                style: TextStyle(
-                                  color: isDark ? Colors.white : azulPrincipal,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                                side: BorderSide(color: azulPrincipal),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _capturarImagem(
-                                ImageSource.gallery,
-                                setStateModal,
-                              ),
-                              icon: Icon(
-                                Icons.photo_library,
-                                color: azulPrincipal,
-                                size: 20,
-                              ),
-                              label: Text(
-                                'Galeria',
-                                style: TextStyle(
-                                  color: isDark ? Colors.white : azulPrincipal,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                                side: BorderSide(color: azulPrincipal),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (bytesPreview != null) ...[
-                        const SizedBox(height: 12),
-                        Stack(
-                          alignment: Alignment.topRight,
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(14),
-                              child: Image.memory(
-                                bytesPreview,
-                                height: 150,
-                                width: double.infinity,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                            IconButton(
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.black54,
-                              ),
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                color: Colors.white,
-                              ),
-                              onPressed: () {
-                                setStateModal(() {
-                                  _fotoBase64Temp = '';
-                                });
-                              },
-                            ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: azulPrincipal,
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                          ),
-                          onPressed: () => _salvarExame(
+                    ),
+                  ],
+                ),
+                if (preparandoFoto)
+                  const LinearProgressIndicator(
+                    semanticsLabel: 'Preparando foto',
+                  ),
+                if (bytesPreview != null) ...[
+                  const SizedBox(height: 12),
+                  PreviaDaFoto(
+                    bytes: bytesPreview,
+                    titulo: _nomeController.text.trim().isEmpty
+                        ? 'Foto anexada'
+                        : _nomeController.text.trim(),
+                    remover: () => setStateModal(() => _fotoBase64Temp = ''),
+                  ),
+                ],
+              ],
+              acao: SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: azulPrincipal,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                  ),
+                  onPressed: preparandoFoto
+                      ? null
+                      : () {
+                          if (_nomeController.text.trim().isEmpty) {
+                            setStateModal(
+                              () => erroDoNome =
+                                  'Informe o nome do exame ou da consulta.',
+                            );
+                            return;
+                          }
+                          _salvarExame(
                             modalContext,
                             uid,
                             antecedencia,
                             docId: docId,
-                          ),
-                          child: Text(
-                            docId == null
-                                ? 'Salvar Agendamento'
-                                : 'Atualizar Exame',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                    ],
+                          );
+                        },
+                  child: Text(
+                    docId == null ? 'Salvar Agendamento' : 'Atualizar Exame',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
@@ -577,7 +512,8 @@ class _ExamesTelaState extends State<ExamesTela> {
     final nome = _nomeController.text.trim();
     if (nome.isEmpty) {
       mensagens.showSnackBar(
-        const SnackBar(
+        const AvisoSaude(
+          backgroundColor: vermelhoAviso,
           content: Text('Informe o nome do exame ou da consulta.'),
         ),
       );
@@ -588,46 +524,92 @@ class _ExamesTelaState extends State<ExamesTela> {
       'local': localDoExame(_localController.text),
       'data': _dataController.text.trim(),
       'antecedenciaMin': antecedencia,
-      'resultado': _resultadoController.text.trim(),
+      'preparo': _preparoController.text.trim(),
+      'resultadoExame': _resultadoController.text.trim(),
       'fotoBase64': _fotoBase64Temp,
       'atualizadoEm': FieldValue.serverTimestamp(),
     };
     final exames = _banco.collection('usuarios').doc(uid).collection('exames');
     final gravacao = docId == null
-        ? exames.doc().set({...dados, 'criadoEm': FieldValue.serverTimestamp()})
+        ? exames.doc().set({
+            ...dados,
+            'concluido': false,
+            'criadoEm': FieldValue.serverTimestamp(),
+          })
         : exames.doc(docId).update(dados);
     final auth = _auth;
     unawaited(
-      gravacao.catchError((Object erro) {
-        if (mensagens.mounted && auth.currentUser?.uid == uid) {
-          mensagens.showSnackBar(
-            const SnackBar(
-              content: Text(
-                'O exame não foi salvo. Confira o acesso e o tamanho da foto.',
+      gravacao.then<void>(
+        (_) {
+          if (mensagens.mounted && auth.currentUser?.uid == uid) {
+            mensagens
+              ..hideCurrentSnackBar()
+              ..showSnackBar(const AvisoSaude(content: Text('Exame salvo.')));
+          }
+        },
+        onError: (Object erro) {
+          if (mensagens.mounted && auth.currentUser?.uid == uid) {
+            mensagens.showSnackBar(
+              const AvisoSaude(
+                backgroundColor: vermelhoAviso,
+                content: Text(
+                  'O exame não foi salvo. Confira o acesso e o tamanho da foto.',
+                ),
               ),
-            ),
-          );
-        }
-      }),
+            );
+          }
+        },
+      ),
     );
+    FocusScope.of(folha).unfocus();
     Navigator.pop(folha);
   }
 
-  Future<void> _excluirExame(String docId) async {
-    final user = _auth.currentUser;
-    if (user != null) {
-      await _banco
-          .collection('usuarios')
-          .doc(user.uid)
-          .collection('exames')
-          .doc(docId)
-          .delete();
+  Future<void> _confirmarExame(String id, bool realizado) =>
+      _alterarExame(id, realizado: realizado);
 
-      if (!mounted) {
-        return;
+  Future<void> _excluirExame(String id) => _alterarExame(id);
+
+  Future<void> _alterarExame(String id, {bool? realizado}) async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+    final ref = _banco
+        .collection('usuarios')
+        .doc(uid)
+        .collection('exames')
+        .doc(id);
+    try {
+      if (realizado == null) {
+        await ref.delete();
+      } else {
+        await ref.update({'concluido': realizado});
       }
+      if (!mounted || _auth.currentUser?.uid != uid) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          AvisoSaude(
+            backgroundColor: realizado == null
+                ? vermelhoAviso
+                : realizado
+                ? verdeAviso
+                : ambarAviso,
+            content: Text(
+              realizado == null
+                  ? 'Exame excluído.'
+                  : realizado
+                  ? 'Realização confirmada.'
+                  : 'Confirmação desfeita.',
+            ),
+          ),
+        );
+    } on FirebaseException {
+      if (!mounted || _auth.currentUser?.uid != uid) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Exame removido com sucesso.')),
+        const AvisoSaude(
+          backgroundColor: vermelhoAviso,
+          content: Text('Não foi possível atualizar o exame.'),
+        ),
       );
     }
   }
@@ -689,17 +671,15 @@ class _ExamesTelaState extends State<ExamesTela> {
                     final String nome = (data['nome'] ?? '').toString();
                     final String dataHora = (data['data'] ?? '').toString();
                     final String local = localDoExame(data['local']);
-                    final String resultado = (data['resultado'] ?? '')
+                    final realizado = data['concluido'] == true;
+                    final preparo = (data['preparo'] ?? '').toString();
+                    final anterior = (data['resultado'] ?? '').toString();
+                    final String resultado = (data['resultadoExame'] ?? '')
                         .toString();
                     final String fotoBase64 = (data['fotoBase64'] ?? '')
                         .toString();
 
-                    Uint8List? miniaturaBytes;
-                    if (fotoBase64.isNotEmpty) {
-                      try {
-                        miniaturaBytes = base64Decode(fotoBase64);
-                      } catch (_) {}
-                    }
+                    final miniaturaBytes = bytesDaFoto(fotoBase64);
 
                     return Card(
                       elevation: 0,
@@ -718,8 +698,9 @@ class _ExamesTelaState extends State<ExamesTela> {
                               children: [
                                 if (miniaturaBytes != null)
                                   GestureDetector(
-                                    onTap: () => _visualizarFotoTelaCheia(
-                                      fotoBase64,
+                                    onTap: () => abrirFoto(
+                                      context,
+                                      miniaturaBytes,
                                       nome,
                                     ),
                                     child: ClipRRect(
@@ -728,7 +709,7 @@ class _ExamesTelaState extends State<ExamesTela> {
                                         miniaturaBytes,
                                         width: 56,
                                         height: 56,
-                                        fit: BoxFit.cover,
+                                        fit: BoxFit.contain,
                                       ),
                                     ),
                                   )
@@ -775,10 +756,14 @@ class _ExamesTelaState extends State<ExamesTela> {
                                               : Colors.black54,
                                         ),
                                       ),
+                                      if (anterior.isNotEmpty)
+                                        Text('Observação anterior · $anterior'),
+                                      if (preparo.isNotEmpty)
+                                        Text('Preparo · $preparo'),
                                       if (resultado.isNotEmpty) ...[
                                         const SizedBox(height: 6),
                                         Text(
-                                          'Obs: $resultado',
+                                          'Resultado · $resultado',
                                           style: const TextStyle(
                                             color: Colors.green,
                                             fontWeight: FontWeight.bold,
@@ -806,6 +791,8 @@ class _ExamesTelaState extends State<ExamesTela> {
                                         localAtual: local,
                                         avisoAtual: data['antecedenciaMin'],
                                         dataAtual: dataHora,
+                                        preparoAtual: preparo,
+                                        observacaoAnterior: anterior,
                                         resultadoAtual: resultado,
                                         fotoAtual: fotoBase64,
                                       );
@@ -839,15 +826,34 @@ class _ExamesTelaState extends State<ExamesTela> {
                                 ),
                               ],
                             ),
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                foregroundColor: realizado
+                                    ? (isDark
+                                          ? const Color(0xFF90D8A4)
+                                          : verdeAviso)
+                                    : null,
+                              ),
+                              onPressed: () =>
+                                  _confirmarExame(doc.id, !realizado),
+                              icon: Icon(
+                                realizado
+                                    ? Icons.check_circle
+                                    : Icons.check_circle_outline,
+                              ),
+                              label: Text(
+                                realizado
+                                    ? 'Realizado · Desfazer'
+                                    : 'Confirmar realização',
+                              ),
+                            ),
                             if (miniaturaBytes != null) ...[
                               const Divider(height: 18),
                               SizedBox(
                                 width: double.infinity,
                                 child: TextButton.icon(
-                                  onPressed: () => _visualizarFotoTelaCheia(
-                                    fotoBase64,
-                                    nome,
-                                  ),
+                                  onPressed: () =>
+                                      abrirFoto(context, miniaturaBytes, nome),
                                   icon: Icon(
                                     Icons.zoom_in,
                                     color: azulPrincipal,

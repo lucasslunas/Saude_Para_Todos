@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:local_auth/local_auth.dart';
 import 'firebase_options.dart';
+import 'componentes/formulario_saude.dart';
 import 'package:saude_para_todos/util/avisos_da_agenda.dart';
 
 // Importação nativa para tradução do calendário
@@ -69,6 +70,7 @@ class _MyAppState extends State<MyApp> {
 
     SystemChrome.setSystemUIOverlayStyle(
       SystemUiOverlayStyle(
+        systemNavigationBarContrastEnforced: false,
         systemNavigationBarColor: isDark
             ? const Color(0xFF0F172A)
             : const Color(0xFFF8F9FA),
@@ -99,8 +101,6 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    const Color azulPrincipal = Color(0xFF1E5EFE);
-
     return MaterialApp(
       title: 'Saúde Para Todos',
       debugShowCheckedModeBanner: false,
@@ -115,28 +115,8 @@ class _MyAppState extends State<MyApp> {
       locale: const Locale('pt', 'BR'),
 
       // ------------------------------------------------
-      theme: ThemeData(
-        brightness: Brightness.light,
-        primaryColor: azulPrincipal,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: azulPrincipal,
-          brightness: Brightness.light,
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF8F9FA),
-        useMaterial3: true,
-      ),
-
-      darkTheme: ThemeData(
-        brightness: Brightness.dark,
-        primaryColor: azulPrincipal,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: azulPrincipal,
-          brightness: Brightness.dark,
-        ),
-        scaffoldBackgroundColor: const Color(0xFF0F172A),
-        useMaterial3: true,
-      ),
-
+      theme: temaDoAplicativo(Brightness.light),
+      darkTheme: temaDoAplicativo(Brightness.dark),
       themeMode: _modoAtual,
       home: const RoteadorTelas(),
     );

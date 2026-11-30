@@ -1,9 +1,112 @@
+import 'formulario_diario.dart';
+import '../componentes/formulario_saude.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+final _glicemiaNaNota = RegExp(
+  r'^glicemia\s*[:·]?\s*(\d+(?:[.,]\d+)?)\s*mg\s*/\s*dl$',
+  caseSensitive: false,
+);
+final _pressaoNaNota = RegExp(
+  r'^press[ãa]o\s+arterial\s*[:·]?\s*(\d+)\s*/\s*(\d+)\s*mm\s*hg$',
+  caseSensitive: false,
+);
+final _rotuloNaNota = RegExp(
+  r'^(?:glicemia|press[ãa]o\s+arterial)\s*[:·]?$',
+  caseSensitive: false,
+);
+final _unidadeNaNota = RegExp(
+  r'^(?:mg\s*/\s*dl|mm\s*hg)$',
+  caseSensitive: false,
+);
+
+Map<String, num>? _medidaNaNota(String trecho) {
+  final glicemia = _glicemiaNaNota.firstMatch(trecho.trim());
+  if (glicemia != null) {
+    final valor = num.tryParse(glicemia[1]!.replaceAll(',', '.'));
+    if (valor == null || !valor.isFinite || valor <= 0) return null;
+    return {'glicemiaMgDl': valor};
+  }
+  final pressao = _pressaoNaNota.firstMatch(trecho.trim());
+  if (pressao == null) return null;
+  final sistolica = int.tryParse(pressao[1]!);
+  final diastolica = int.tryParse(pressao[2]!);
+  if (sistolica == null ||
+      sistolica <= 0 ||
+      diastolica == null ||
+      diastolica <= 0) {
+    return null;
+  }
+  return {'pressaoSistolica': sistolica, 'pressaoDiastolica': diastolica};
+}
+
+/// Prepara a leitura e a edição de anotações antigas sem gravar no Firestore.
+Map<String, dynamic> leituraDoDiario(Map<String, dynamic> registro) {
+  final nota = registro['anotacao'];
+  if (nota is! String || nota.isEmpty) return registro;
+  final linhas = nota.split(RegExp(r'\r\n?|\n'));
+  final medidas = <String, num>{};
+  final removidas = <int>{};
+  var fimAnterior = -1;
+  for (var i = 0; i < linhas.length; i++) {
+    var linha = linhas[i].trim();
+    var fim = i;
+    if (_rotuloNaNota.hasMatch(linha)) {
+      var proxima = i + 1;
+      while (proxima < linhas.length && linhas[proxima].trim().isEmpty) {
+        proxima++;
+      }
+      if (proxima == linhas.length) continue;
+      linha = '$linha ${linhas[proxima].trim()}';
+      fim = proxima;
+    }
+    var partes = linha.split('|').map(_medidaNaNota).toList();
+    if (partes.last == null &&
+        fim + 1 < linhas.length &&
+        _unidadeNaNota.hasMatch(linhas[fim + 1].trim())) {
+      fim++;
+      partes = ('$linha ${linhas[fim].trim()}')
+          .split('|')
+          .map(_medidaNaNota)
+          .toList();
+    }
+    if (partes.any((p) => p == null)) continue;
+    for (final parte in partes.whereType<Map<String, num>>()) {
+      for (final campo in parte.entries) {
+        // Duas leituras do mesmo tipo podem representar horários diferentes.
+        if (medidas.containsKey(campo.key)) return registro;
+        final existente = registro[campo.key];
+        if (existente != null &&
+            num.tryParse(existente.toString().replaceAll(',', '.')) !=
+                campo.value) {
+          return registro;
+        }
+        medidas[campo.key] = campo.value;
+      }
+    }
+    final soEspaco = linhas
+        .getRange(fimAnterior + 1, i)
+        .every((l) => l.trim().isEmpty);
+    final inicio = soEspaco ? fimAnterior + 1 : i;
+    for (var n = inicio; n <= fim; n++) {
+      removidas.add(n);
+    }
+    fimAnterior = fim;
+    i = fim;
+  }
+  if (medidas.isEmpty) return registro;
+  final texto = [
+    for (var i = 0; i < linhas.length; i++)
+      if (!removidas.contains(i)) linhas[i],
+  ].join('\n').trim();
+  return {...registro, ...medidas, 'anotacao': texto};
+}
+
 class DiarioTela extends StatefulWidget {
-  const DiarioTela({super.key});
+  const DiarioTela({super.key, this.auth, this.banco});
+  final FirebaseAuth? auth;
+  final FirebaseFirestore? banco;
 
   @override
   State<DiarioTela> createState() => _DiarioTelaState();
@@ -13,13 +116,8 @@ class _DiarioTelaState extends State<DiarioTela> {
   final Color azulPrincipal = const Color(0xFF1E5EFE);
 
   static bool _tutorialExibido = false;
-  final TextEditingController _anotacaoController = TextEditingController();
-
-  @override
-  void dispose() {
-    _anotacaoController.dispose();
-    super.dispose();
-  }
+  late final _auth = widget.auth ?? FirebaseAuth.instance;
+  late final _banco = widget.banco ?? FirebaseFirestore.instance;
 
   @override
   void initState() {
@@ -41,6 +139,7 @@ class _DiarioTelaState extends State<DiarioTela> {
       barrierDismissible: false,
       builder: (BuildContext context) {
         return AlertDialog(
+          scrollable: true,
           backgroundColor: Theme.of(
             context,
           ).scaffoldBackgroundColor, // Fundo adaptável
@@ -51,16 +150,18 @@ class _DiarioTelaState extends State<DiarioTela> {
             children: [
               Icon(Icons.auto_awesome, color: azulPrincipal),
               const SizedBox(width: 10),
-              Text(
-                "Bem-vindo(a)!",
-                style: TextStyle(color: isDark ? Colors.white : Colors.black),
+              Expanded(
+                child: Text(
+                  "Bem-vindo(a)!",
+                  style: TextStyle(color: isDark ? Colors.white : Colors.black),
+                ),
               ),
             ],
           ),
           content: Text(
             "Este é o seu Diário de Saúde.\n\n"
             "Aqui você pode registrar sintomas, humores e acompanhar sua evolução diária.\n\n"
-            "Agora você também pode editar ou excluir suas anotações!",
+            "Se o seu perfil inclui diabetes ou hipertensão, você também pode registrar glicemia ou pressão. As medições são opcionais.",
             style: TextStyle(
               fontSize: 16,
               height: 1.5,
@@ -95,185 +196,66 @@ class _DiarioTelaState extends State<DiarioTela> {
     );
   }
 
-  // --- FORMULÁRIO UNIFICADO (Serve para Criar e Editar) ---
-  void _abrirFormulario({String? docId, String? textoExistente}) {
-    if (textoExistente != null) {
-      _anotacaoController.text = textoExistente;
-    } else {
-      _anotacaoController.clear();
-    }
-
-    bool isDark = Theme.of(context).brightness == Brightness.dark;
-
-    bool salvando = false;
-    showModalBottomSheet(
+  Future<void> _abrirFormulario({
+    String? docId,
+    Map<String, dynamic>? anterior,
+  }) async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+    final perfil = _banco.collection('usuarios').doc(uid);
+    final dados = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
-      ),
-      builder: (context) {
-        // CORREÇÃO: SafeArea em volta de tudo para garantir a margem inferior do Android
-        return SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom,
-              left: 20,
-              right: 20,
-              top: 20,
-            ),
-            // CORREÇÃO: Adicionado SingleChildScrollView para rolar se faltar espaço
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    docId == null
-                        ? "Como você está se sentindo?"
-                        : "Editar registro",
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : const Color(0xFF0F172A),
-                    ),
-                  ),
-                  const SizedBox(height: 15),
-                  TextField(
-                    controller: _anotacaoController,
-                    maxLines: 4,
-                    style: TextStyle(
-                      color: isDark ? Colors.white : Colors.black,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: "Descreva aqui...",
-                      hintStyle: TextStyle(
-                        color: isDark ? Colors.white54 : Colors.black54,
-                      ),
-                      filled: true,
-                      fillColor: isDark
-                          ? const Color(0xFF1E293B)
-                          : const Color(0xFFF8F9FA),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(15),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: azulPrincipal,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                      ),
-                      onPressed: () async {
-                        if (salvando) {
-                          return;
-                        }
-                        salvando = true;
-                        try {
-                          await _salvarNoFirebase(context, docId: docId);
-                        } finally {
-                          salvando = false;
-                        }
-                      },
-                      child: Text(
-                        docId == null
-                            ? "Salvar Registro"
-                            : "Atualizar Registro",
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                  // CORREÇÃO: Adicionado mais um respiro em branco no fundo do pop-up
-                  const SizedBox(height: 20),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      builder: (_) => FormularioDiario(perfil: perfil, anterior: anterior),
     );
-  }
-
-  // --- SALVAR OU ATUALIZAR ---
-  Future<void> _salvarNoFirebase(BuildContext folha, {String? docId}) async {
-    if (_anotacaoController.text.trim().isEmpty) {
-      return;
-    }
-
-    final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      final colecao = FirebaseFirestore.instance
-          .collection('usuarios')
-          .doc(user.uid)
-          .collection('diario');
-
-      try {
-        if (docId == null) {
-          // CRIAR NOVO
-          await colecao.add({
-            'anotacao': _anotacaoController.text.trim(),
-            'data_registro': FieldValue.serverTimestamp(),
-          });
-        } else {
-          // ATUALIZAR EXISTENTE
-          await colecao.doc(docId).update({
-            'anotacao': _anotacaoController.text.trim(),
-            'data_edicao': FieldValue.serverTimestamp(),
-          });
-        }
-
-        if (!mounted ||
-            !folha.mounted ||
-            ModalRoute.of(folha)?.isCurrent != true) {
-          return;
-        }
-        Navigator.pop(folha);
-      } catch (_) {
-        if (!mounted) {
-          return;
-        }
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text("Erro na operação.")));
+    if (dados == null || !mounted || _auth.currentUser?.uid != uid) return;
+    final diario = perfil.collection('diario');
+    try {
+      if (docId == null) {
+        await diario.add({
+          ...dados,
+          'data_registro': FieldValue.serverTimestamp(),
+        });
+      } else {
+        await diario.doc(docId).update({
+          ...dados,
+          'data_edicao': FieldValue.serverTimestamp(),
+        });
       }
+      _aviso(uid, 'Registro salvo.', verdeAviso);
+    } on FirebaseException {
+      _aviso(uid, 'Não foi possível salvar o registro.', vermelhoAviso);
     }
   }
 
-  // --- EXCLUIR REGISTRO ---
+  void _aviso(String uid, String texto, Color cor) {
+    if (!mounted || _auth.currentUser?.uid != uid) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(AvisoSaude(content: Text(texto), backgroundColor: cor));
+  }
+
   Future<void> _excluirRegistro(String docId) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      await FirebaseFirestore.instance
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+    try {
+      await _banco
           .collection('usuarios')
-          .doc(user.uid)
+          .doc(uid)
           .collection('diario')
           .doc(docId)
           .delete();
-
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text("Registro excluído.")));
+      _aviso(uid, 'Registro excluído.', vermelhoAviso);
+    } on FirebaseException {
+      _aviso(uid, 'Não foi possível excluir o registro.', vermelhoAviso);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = _auth.currentUser;
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
@@ -291,7 +273,7 @@ class _DiarioTelaState extends State<DiarioTela> {
       body: user == null
           ? const Center(child: Text("Usuário não autenticado."))
           : StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
+              stream: _banco
                   .collection('usuarios')
                   .doc(user.uid)
                   .collection('diario')
@@ -321,11 +303,13 @@ class _DiarioTelaState extends State<DiarioTela> {
 
                 final registros = snapshot.data!.docs;
                 return ListView.builder(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
                   itemCount: registros.length,
                   itemBuilder: (context, index) {
                     final doc = registros[index];
-                    final data = doc.data() as Map<String, dynamic>;
+                    final data = leituraDoDiario(
+                      doc.data() as Map<String, dynamic>,
+                    );
                     final registro = data['data_registro'];
                     String dataExibida = 'Data indisponível';
                     if (registro is Timestamp) {
@@ -341,69 +325,12 @@ class _DiarioTelaState extends State<DiarioTela> {
                       dataExibida = 'Aguardando sincronização';
                     }
 
-                    return Card(
-                      elevation: 0,
-                      margin: const EdgeInsets.only(bottom: 12),
-                      color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.all(15),
-                        leading: CircleAvatar(
-                          backgroundColor: azulPrincipal.withValues(alpha: 0.1),
-                          child: Icon(Icons.article, color: azulPrincipal),
-                        ),
-                        title: Text(
-                          data['anotacao'] ?? '',
-                          style: TextStyle(
-                            color: isDark
-                                ? Colors.white
-                                : const Color(0xFF0F172A),
-                          ),
-                        ),
-                        subtitle: Text(dataExibida),
-                        trailing: PopupMenuButton<String>(
-                          icon: Icon(
-                            Icons.more_vert,
-                            color: isDark ? Colors.white70 : Colors.black87,
-                          ),
-                          color: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
-                          onSelected: (value) {
-                            if (value == 'editar') {
-                              _abrirFormulario(
-                                docId: doc.id,
-                                textoExistente: data['anotacao'],
-                              );
-                            } else if (value == 'excluir') {
-                              _excluirRegistro(doc.id);
-                            }
-                          },
-                          itemBuilder: (context) => [
-                            PopupMenuItem(
-                              value: 'editar',
-                              child: Text(
-                                "Editar",
-                                style: TextStyle(
-                                  color: isDark ? Colors.white : Colors.black,
-                                ),
-                              ),
-                            ),
-                            const PopupMenuItem(
-                              value: 'excluir',
-                              child: Text(
-                                "Excluir",
-                                style: TextStyle(
-                                  color: Colors.red,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    return _CartaoDoRegistro(
+                      dados: data,
+                      dataExibida: dataExibida,
+                      editar: () =>
+                          _abrirFormulario(docId: doc.id, anterior: data),
+                      excluir: () => _excluirRegistro(doc.id),
                     );
                   },
                 );
@@ -416,6 +343,171 @@ class _DiarioTelaState extends State<DiarioTela> {
         label: const Text(
           "Novo Registro",
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+      ),
+    );
+  }
+}
+
+class _CartaoDoRegistro extends StatelessWidget {
+  const _CartaoDoRegistro({
+    required this.dados,
+    required this.dataExibida,
+    required this.editar,
+    required this.excluir,
+  });
+
+  final Map<String, dynamic> dados;
+  final String dataExibida;
+  final VoidCallback editar;
+  final VoidCallback excluir;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final cores = tema.colorScheme;
+    final nota = dados['anotacao']?.toString() ?? '';
+    final glicemia = dados['glicemiaMgDl'];
+    final sistolica = dados['pressaoSistolica'];
+    final diastolica = dados['pressaoDiastolica'];
+    final medidas = [
+      if (glicemia != null)
+        _Medicao(
+          rotulo: 'Glicemia',
+          valor: medidaDoDiario(glicemia),
+          unidade: 'mg/dL',
+        ),
+      if (sistolica != null && diastolica != null)
+        _Medicao(
+          rotulo: 'Pressão arterial',
+          valor: '$sistolica/$diastolica',
+          unidade: 'mmHg',
+        ),
+    ];
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      color: tema.brightness == Brightness.dark
+          ? const Color(0xFF1E293B)
+          : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.article_outlined, color: cores.primary, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    dataExibida,
+                    style: tema.textTheme.bodySmall?.copyWith(
+                      color: cores.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                PopupMenuButton<VoidCallback>(
+                  tooltip: 'Opções do registro',
+                  icon: const Icon(Icons.more_vert),
+                  onSelected: (acao) => acao(),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: editar, child: const Text('Editar')),
+                    PopupMenuItem(
+                      value: excluir,
+                      child: Text(
+                        'Excluir',
+                        style: TextStyle(color: cores.error),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (medidas.isNotEmpty)
+              LayoutBuilder(
+                builder: (context, area) {
+                  const espaco = 8.0;
+                  final minima =
+                      140 * MediaQuery.textScalerOf(context).scale(16) / 16;
+                  final metade = (area.maxWidth - espaco) / 2;
+                  final largura = medidas.length == 2 && metade >= minima
+                      ? metade
+                      : area.maxWidth;
+                  return Wrap(
+                    spacing: espaco,
+                    runSpacing: espaco,
+                    children: [
+                      for (final medida in medidas)
+                        SizedBox(width: largura, child: medida),
+                    ],
+                  );
+                },
+              ),
+            if (nota.isNotEmpty) ...[
+              if (medidas.isNotEmpty) const SizedBox(height: 12),
+              Text(
+                nota,
+                style: tema.textTheme.bodyLarge?.copyWith(height: 1.4),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Medicao extends StatelessWidget {
+  const _Medicao({
+    required this.rotulo,
+    required this.valor,
+    required this.unidade,
+  });
+  final String rotulo;
+  final String valor;
+  final String unidade;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return MergeSemantics(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tema.colorScheme.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                rotulo,
+                style: tema.textTheme.labelLarge?.copyWith(
+                  color: tema.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text.rich(
+                TextSpan(
+                  text: valor,
+                  children: [
+                    TextSpan(
+                      text: ' $unidade',
+                      style: tema.textTheme.bodySmall?.copyWith(
+                        color: tema.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                style: tema.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

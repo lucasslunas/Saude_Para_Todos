@@ -11,6 +11,8 @@ class _ChatbotTelaState extends State<ChatbotTela> {
   final Color azulPrincipal = const Color(0xFF1E5EFE);
   final TextEditingController _msgController = TextEditingController();
 
+  final _rolagem = ScrollController();
+
   static bool _tutorialExibido = false;
 
   final List<_ItemMensagem> _mensagens = [
@@ -81,8 +83,21 @@ class _ChatbotTelaState extends State<ChatbotTela> {
 
   @override
   void dispose() {
+    _rolagem.dispose();
     _msgController.dispose();
     super.dispose();
+  }
+
+  void _mostrarUltima() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_rolagem.hasClients) {
+        _rolagem.animateTo(
+          _rolagem.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   void _enviarMensagem(String texto) {
@@ -91,10 +106,11 @@ class _ChatbotTelaState extends State<ChatbotTela> {
     }
 
     setState(() {
-      _mensagens.insert(0, _ItemMensagem(texto.trim(), false));
+      _mensagens.add(_ItemMensagem(texto.trim(), false));
       _msgController.clear();
     });
 
+    _mostrarUltima();
     Future.delayed(const Duration(milliseconds: 500), () {
       if (!mounted) {
         return;
@@ -153,9 +169,10 @@ class _ChatbotTelaState extends State<ChatbotTela> {
           'Olá! Posso ajudar a encontrar uma função do Saúde Para Todos. O que você quer fazer?';
     }
 
-    setState(() {
-      _mensagens.insert(0, _ItemMensagem(resposta, true));
-    });
+    final acompanhar =
+        !_rolagem.hasClients || _rolagem.position.extentAfter < 100;
+    setState(() => _mensagens.add(_ItemMensagem(resposta, true)));
+    if (acompanhar) _mostrarUltima();
   }
 
   @override
@@ -191,7 +208,7 @@ class _ChatbotTelaState extends State<ChatbotTela> {
           const Divider(height: 1),
           Expanded(
             child: ListView.builder(
-              reverse: true,
+              controller: _rolagem,
               padding: const EdgeInsets.all(16),
               itemCount: _mensagens.length,
               itemBuilder: (context, index) {

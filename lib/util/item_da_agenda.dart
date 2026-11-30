@@ -17,7 +17,7 @@ enum TipoAgenda {
 
   const TipoAgenda(this.rotulo);
   final String rotulo;
-  bool get temConclusao => this == tarefa || this == compra;
+  bool get temConclusao => this == tarefa || this == compra || this == exame;
 }
 
 String chaveDia(DateTime data) =>

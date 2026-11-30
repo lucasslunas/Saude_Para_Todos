@@ -1,12 +1,96 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'formulario_saude.dart';
 
 import '../util/perfil_de_saude.dart';
 
 const _azulSaude = Color(0xFF1E5EFE);
 const _azulClaro = Color(0xFF9ABCFF);
 const _painelEscuro = Color(0xFF1E293B);
+
+Color azulDeFocoDoPerfil(Brightness brilho) =>
+    brilho == Brightness.dark ? azulSaudeEscuro : azulSaude;
+
+class FormularioDePerfil extends StatelessWidget {
+  const FormularioDePerfil({
+    super.key,
+    this.appBar,
+    this.botao,
+    this.margemLateral = 16,
+    required this.corpo,
+  });
+
+  final PreferredSizeWidget? appBar;
+  final Widget? botao;
+  final double margemLateral;
+  final Widget Function(BuildContext context, Widget? botaoEmLinha) corpo;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final azul = azulDeFocoDoPerfil(tema.brightness);
+    final tela = MediaQuery.of(context);
+    final teclado = tela.viewInsets.bottom;
+    final alturaLivre =
+        tela.size.height -
+        tela.padding.top -
+        teclado -
+        (appBar?.preferredSize.height ?? 0);
+    // Em janelas muito baixas, deixe o botão rolar para dar espaço ao campo.
+    final fixarBotao =
+        botao != null &&
+        teclado > 0 &&
+        alturaLivre >= kMinInteractiveDimension * 2 + tela.textScaler.scale(24);
+
+    return Theme(
+      data: tema.copyWith(
+        textSelectionTheme: tema.textSelectionTheme.copyWith(
+          cursorColor: azul,
+          selectionHandleColor: azul,
+          selectionColor: azul.withValues(alpha: 0.25),
+        ),
+        inputDecorationTheme: tema.inputDecorationTheme.copyWith(
+          focusedBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: azul, width: 2),
+          ),
+          errorMaxLines: 4,
+        ),
+      ),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: barrasDoFormulario(tema),
+        child: Scaffold(
+          appBar: appBar,
+          resizeToAvoidBottomInset: true,
+          backgroundColor: tema.scaffoldBackgroundColor,
+          body: SafeArea(
+            top: appBar == null,
+            child: Builder(
+              builder: (context) => corpo(context, fixarBotao ? null : botao),
+            ),
+          ),
+          bottomNavigationBar: fixarBotao
+              ? Padding(
+                  padding: EdgeInsets.only(bottom: teclado),
+                  child: SafeArea(
+                    top: false,
+                    bottom: false,
+                    minimum: EdgeInsets.fromLTRB(
+                      margemLateral,
+                      4,
+                      margemLateral,
+                      8,
+                    ),
+                    child: botao!,
+                  ),
+                )
+              : null,
+        ),
+      ),
+    );
+  }
+}
 
 ThemeData _temaDosSeletores(BuildContext context) {
   final tema = Theme.of(context);

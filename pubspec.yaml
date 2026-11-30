@@ -34,6 +34,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   flutter_timezone: 5.1.1
+  image: 4.13.1
 
 dev_dependencies:
   flutter_test:

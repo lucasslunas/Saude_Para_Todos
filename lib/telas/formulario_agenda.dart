@@ -1,3 +1,4 @@
+import '../componentes/formulario_saude.dart';
 import 'package:flutter/material.dart';
 import 'package:saude_para_todos/util/item_da_agenda.dart';
 
@@ -80,83 +81,71 @@ class _FormularioAgendaState extends State<FormularioAgenda> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          20,
-          20,
-          MediaQuery.viewInsetsOf(context).bottom + 20,
-        ),
-        child: Form(
-          key: _form,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                widget.tipo.rotulo,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _titulo,
-                maxLength: 160,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Título',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (v) => (v ?? '').trim().isEmpty
-                    ? 'Informe o que deseja lembrar.'
-                    : null,
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.event_outlined),
-                title: const Text('Data'),
-                subtitle: Text(diaBrasileiro(_dia)),
-                onTap: _escolherDia,
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.schedule),
-                title: const Text('Horário'),
-                subtitle: Text(
-                  _minuto == null ? 'Sem horário' : horaDaAgenda(_minuto!),
-                ),
-                trailing: _minuto == null
-                    ? null
-                    : IconButton(
-                        tooltip: 'Remover horário',
-                        icon: const Icon(Icons.close),
-                        onPressed: () => setState(() => _minuto = null),
-                      ),
-                onTap: _escolherHora,
-              ),
-              DropdownButtonFormField<int>(
-                initialValue: _aviso,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'Aviso da agenda',
-                  helperText: _minuto == null && _aviso >= 0
-                      ? 'Sem horário, a referência é 09:00.'
-                      : null,
-                ),
-                items: [
-                  for (final o in opcoesDeAviso.entries)
-                    DropdownMenuItem(value: o.key, child: Text(o.value)),
-                ],
-                onChanged: (v) => setState(() => _aviso = v ?? -1),
-              ),
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: _salvar,
-                icon: const Icon(Icons.check),
-                label: const Text('Salvar'),
-              ),
-            ],
+    return Form(
+      key: _form,
+      child: FolhaFormulario(
+        campos: [
+          Text(
+            widget.tipo.rotulo,
+            style: Theme.of(context).textTheme.titleLarge,
           ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _titulo,
+            maxLength: 160,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Título',
+              border: OutlineInputBorder(),
+            ),
+            validator: (v) => (v ?? '').trim().isEmpty
+                ? 'Informe o que deseja lembrar.'
+                : null,
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.event_outlined),
+            title: const Text('Data'),
+            subtitle: Text(diaBrasileiro(_dia)),
+            onTap: _escolherDia,
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.schedule),
+            title: const Text('Horário'),
+            subtitle: Text(
+              _minuto == null ? 'Sem horário' : horaDaAgenda(_minuto!),
+            ),
+            trailing: _minuto == null
+                ? null
+                : IconButton(
+                    tooltip: 'Remover horário',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => _minuto = null),
+                  ),
+            onTap: _escolherHora,
+          ),
+          DropdownButtonFormField<int>(
+            initialValue: _aviso,
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: 'Aviso da agenda',
+              helperText: _minuto == null && _aviso >= 0
+                  ? 'Sem horário, a referência é 09:00.'
+                  : null,
+            ),
+            items: [
+              for (final o in opcoesDeAviso.entries)
+                DropdownMenuItem(value: o.key, child: Text(o.value)),
+            ],
+            onChanged: (v) => setState(() => _aviso = v ?? -1),
+          ),
+          const SizedBox(height: 20),
+        ],
+        acao: FilledButton.icon(
+          onPressed: _salvar,
+          icon: const Icon(Icons.check),
+          label: const Text('Salvar'),
         ),
       ),
     );

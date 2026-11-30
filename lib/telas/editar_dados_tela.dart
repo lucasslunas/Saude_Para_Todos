@@ -1,3 +1,4 @@
+import '../componentes/formulario_saude.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -116,13 +117,14 @@ class _EditarDadosTelaState extends State<EditarDadosTela> {
       if (mounted && _auth.currentUser?.uid == uid) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('Perfil atualizado!')));
+        ).showSnackBar(const AvisoSaude(content: Text('Perfil atualizado!')));
         Navigator.pop(context);
       }
     } on FirebaseException {
       if (mounted && _auth.currentUser?.uid == uid) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          const AvisoSaude(
+            backgroundColor: vermelhoAviso,
             content: Text('Não foi possível salvar. Tente novamente.'),
           ),
         );
@@ -134,13 +136,14 @@ class _EditarDadosTelaState extends State<EditarDadosTela> {
     }
   }
 
-  Future<void> _dialogoAlterarSenha() async {
+  Future<void> _dialogoAlterarSenha(BuildContext formulario) async {
     final senhaController = TextEditingController();
     bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     showDialog(
-      context: context,
+      context: formulario,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         title: Text(
           "Nova Senha",
@@ -171,7 +174,7 @@ class _EditarDadosTelaState extends State<EditarDadosTela> {
                 if (!mounted) return;
                 Navigator.pop(context);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
+                  const AvisoSaude(
                     content: Text("Senha alterada com sucesso! 🔒"),
                   ),
                 );
@@ -179,7 +182,8 @@ class _EditarDadosTelaState extends State<EditarDadosTela> {
                 if (!mounted) return;
                 Navigator.pop(context);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
+                  const AvisoSaude(
+                    backgroundColor: vermelhoAviso,
                     content: Text(
                       "Erro: Saia do app, faça login novamente e tente alterar.",
                     ),
@@ -232,13 +236,17 @@ class _EditarDadosTelaState extends State<EditarDadosTela> {
                     (Route<dynamic> route) => false,
                   );
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("Conta excluída.")),
+                    const AvisoSaude(
+                      backgroundColor: vermelhoAviso,
+                      content: Text("Conta excluída."),
+                    ),
                   );
                 } on FirebaseAuthException {
                   if (!mounted) return;
                   Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
+                    const AvisoSaude(
+                      backgroundColor: vermelhoAviso,
                       content: Text(
                         "Por segurança, faça login novamente antes de excluir a conta.",
                       ),
@@ -264,8 +272,8 @@ class _EditarDadosTelaState extends State<EditarDadosTela> {
         ? Colors.white
         : const Color(0xFF0F172A);
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+    return FormularioDePerfil(
+      margemLateral: 20,
       appBar: AppBar(
         title: const Text(
           "Editar Perfil",
@@ -275,7 +283,26 @@ class _EditarDadosTelaState extends State<EditarDadosTela> {
         foregroundColor: isDark ? Colors.white : Colors.black,
         elevation: 0,
       ),
-      body: _carregando
+      botao: _carregando || _erroLeitura != null
+          ? null
+          : ElevatedButton(
+              onPressed: _salvando ? null : _salvar,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue,
+                minimumSize: const Size(double.infinity, 50),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                _salvando ? 'Salvando…' : 'SALVAR ALTERAÇÕES',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+      corpo: (formulario, botaoEmLinha) => _carregando
           ? const Center(child: CircularProgressIndicator())
           : _erroLeitura != null
           ? Center(
@@ -352,25 +379,10 @@ class _EditarDadosTelaState extends State<EditarDadosTela> {
                       onChanged: (valores) =>
                           setState(() => _condicoes = valores),
                     ),
-                    const SizedBox(height: 30),
-
-                    ElevatedButton(
-                      onPressed: _salvando ? null : _salvar,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue,
-                        minimumSize: const Size(double.infinity, 50),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: Text(
-                        _salvando ? "Salvando…" : "SALVAR ALTERAÇÕES",
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
+                    if (botaoEmLinha != null) ...[
+                      const SizedBox(height: 30),
+                      botaoEmLinha,
+                    ],
 
                     // --- ZONA DE CONFIGURAÇÕES ---
                     const SizedBox(height: 40),
@@ -389,7 +401,7 @@ class _EditarDadosTelaState extends State<EditarDadosTela> {
                     const SizedBox(height: 20),
 
                     OutlinedButton.icon(
-                      onPressed: _dialogoAlterarSenha,
+                      onPressed: () => _dialogoAlterarSenha(formulario),
                       icon: const Icon(Icons.lock_reset, color: Colors.blue),
                       label: const Text(
                         "Alterar Minha Senha",

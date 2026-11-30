@@ -1,3 +1,5 @@
+import '../componentes/formulario_saude.dart';
+import '../componentes/ajuda_da_tela.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -329,6 +331,14 @@ class _DicasTelaState extends State<DicasTela> {
     return Scaffold(
       backgroundColor: corFundo,
       appBar: AppBar(
+        actions: const [
+          AjudaDaTela(
+            chave: 'ajuda.dicas.v1',
+            titulo: 'Como usar as dicas',
+            texto:
+                'As condições do perfil ajudam a organizar as dicas. Use a busca ou os filtros para encontrar um assunto. Toque na estrela para guardar a dica em Favoritas ou no ícone de cópia para copiar o texto.',
+          ),
+        ],
         backgroundColor: azulPrincipal,
         elevation: 0,
         centerTitle: true,
@@ -537,7 +547,7 @@ class _DicasTelaState extends State<DicasTela> {
                                             ScaffoldMessenger.of(
                                               context,
                                             ).showSnackBar(
-                                              const SnackBar(
+                                              const AvisoSaude(
                                                 content: Text('Dica copiada!'),
                                               ),
                                             );
